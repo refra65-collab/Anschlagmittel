@@ -19,7 +19,7 @@ export default function PruefungEintragen() {
 
   if (!m) return <Seite><Text>Lädt …</Text></Seite>;
 
-  const kriterien = m.art !== 'sonstiges' ? ABLEGEREIFE[m.art] : [];
+  const kriterien = m.art !== 'sonstiges' ? ABLEGEREIFE[m.art].punkte : [];
 
   const speichern = async () => {
     const iso = datumIso(datum);

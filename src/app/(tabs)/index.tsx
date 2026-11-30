@@ -1,13 +1,16 @@
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { FARBCODES, KETTE_GK8 } from '../../lib/daten';
+import { DURCHMESSER_TABELLEN, FARBCODES, type TabellenId } from '../../lib/tabellen';
 import {
   ANSCHLAGART_NAMEN,
   MATERIAL_NAMEN,
-  benoetigteStrangTragfaehigkeit,
-  berechneTragfaehigkeit,
-  formatT,
+  benoetigteTextilTragfaehigkeit,
+  formatLast,
+  istTextil,
+  kleinsteNenndicke,
   parseZahl,
+  tragfaehigkeitTabelle,
+  tragfaehigkeitTextil,
   type Anschlagart,
   type Material,
   type Straenge,
@@ -16,26 +19,77 @@ import { Auswahl, Feld, Hinweis, Karte, Label, Seite } from '../../ui/bausteine'
 import { farben } from '../../ui/theme';
 
 type Modus = 'tragfaehigkeit' | 'bedarf';
-const textil = (m: Material) => m === 'hebeband' || m === 'rundschlinge';
 
 export default function Rechner() {
   const [modus, setModus] = useState<Modus>('tragfaehigkeit');
   const [material, setMaterial] = useState<Material>('kette');
+  const [guete, setGuete] = useState<'gk8' | 'gk10'>('gk8');
   const [straenge, setStraenge] = useState<Straenge>(2);
   const [art, setArt] = useState<Anschlagart>('direkt');
   const [winkel, setWinkel] = useState('45');
-  const [strangWll, setStrangWll] = useState('2');
-  const [last, setLast] = useState('');
+  const [gleichmaessig, setGleichmaessig] = useState(false);
+  const [nenndicke, setNenndicke] = useState(8);
+  const [etikettT, setEtikettT] = useState('2');
+  const [lastT, setLastT] = useState('');
 
-  const umgelegtMoeglich = textil(material) && straenge === 1;
-  const anschlagart: Anschlagart = art === 'umgelegt' && !umgelegtMoeglich ? 'direkt' : art;
-  const basis = { material, straenge, anschlagart, winkel: straenge === 1 && anschlagart !== 'umgelegt' ? 0 : parseZahl(winkel) };
-  const winkelRelevant = straenge > 1 || anschlagart === 'umgelegt';
+  const textil = istTextil(material);
+  const tabelle: TabellenId | undefined = material === 'kette' ? guete : material === 'drahtseil' ? 'seil' : undefined;
+  const dicken = tabelle ? Object.keys(DURCHMESSER_TABELLEN[tabelle].direkt).map(Number) : [];
+  const dicke = dicken.includes(nenndicke) ? nenndicke : dicken.find((d) => d >= nenndicke) ?? dicken[0];
 
-  const ergebnis =
-    modus === 'tragfaehigkeit'
-      ? berechneTragfaehigkeit({ ...basis, strangTragfaehigkeit: parseZahl(strangWll) })
-      : benoetigteStrangTragfaehigkeit({ ...basis, last: parseZahl(last) });
+  const waehleMaterial = (m: Material) => {
+    setMaterial(m);
+    if (istTextil(m) && straenge > 2) setStraenge(2);
+    if (!istTextil(m) && art === 'umgelegt') setArt('direkt');
+  };
+  const waehleStraenge = (s: Straenge) => {
+    setStraenge(s);
+    if (s > 2 && art === 'geschnuert') setArt('direkt');
+    if (s > 1 && art === 'umgelegt') setArt('direkt');
+  };
+
+  const winkelNoetig = straenge > 1 || art === 'umgelegt';
+  const basis = {
+    material,
+    straenge,
+    anschlagart: art,
+    winkel: winkelNoetig ? parseZahl(winkel) : 0,
+    gleichmaessig,
+    tabelle,
+  };
+
+  let titel = '';
+  let wert = '';
+  let unter = '';
+  let fehler = '';
+  let nurZwei = false;
+  if (modus === 'tragfaehigkeit') {
+    const r = textil
+      ? tragfaehigkeitTextil({ ...basis, etikettKg: parseZahl(etikettT) * 1000 })
+      : tragfaehigkeitTabelle({ ...basis, nenndicke: dicke });
+    titel = 'Zulässige Tragfähigkeit des Gehänges';
+    if (r.ok) {
+      wert = formatLast(r.kg);
+      nurZwei = r.nurZweiTragend;
+      unter = textil ? `Faktor ${String('faktor' in r ? r.faktor : '').replace('.', ',')} laut DGUV-Tabelle` : `Wert aus DGUV-Tabelle, Nenndicke ${dicke} mm`;
+    } else fehler = r.fehler;
+  } else if (textil) {
+    const r = benoetigteTextilTragfaehigkeit({ ...basis, lastKg: parseZahl(lastT) * 1000 });
+    titel = 'Benötigte Tragfähigkeit je Band (laut Etikett, mindestens)';
+    if (r.ok) {
+      wert = formatLast(r.kg);
+      const farbe = FARBCODES.find((f) => f.kg >= r.kg);
+      unter = farbe ? `z. B. ${farbe.farbe} (${formatLast(farbe.kg)})` : 'Größer als die Farbcode-Tabelle – Sondergröße';
+    } else fehler = r.fehler;
+  } else {
+    const r = kleinsteNenndicke({ ...basis, lastKg: parseZahl(lastT) * 1000 });
+    titel = 'Kleinste ausreichende Nenndicke';
+    if (r.ok) {
+      wert = `${r.nenndicke} mm`;
+      nurZwei = r.nurZweiTragend;
+      unter = `trägt ${formatLast(r.kg)} laut DGUV-Tabelle`;
+    } else fehler = r.fehler;
+  }
 
   return (
     <Seite>
@@ -53,112 +107,127 @@ export default function Rechner() {
         <Auswahl<Material>
           optionen={(Object.keys(MATERIAL_NAMEN) as Material[]).map((m) => ({ wert: m, text: MATERIAL_NAMEN[m] }))}
           wert={material}
-          onWahl={setMaterial}
+          onWahl={waehleMaterial}
         />
+        {material === 'kette' ? (
+          <>
+            <Label>Güteklasse</Label>
+            <Auswahl<'gk8' | 'gk10'>
+              optionen={[
+                { wert: 'gk8', text: 'GK 8' },
+                { wert: 'gk10', text: 'GK 10' },
+              ]}
+              wert={guete}
+              onWahl={setGuete}
+            />
+          </>
+        ) : null}
+        {material === 'drahtseil' ? (
+          <Hinweis>
+            Tabelle: Litzenseil mit Fasereinlage, 6×19 / 6×36, 1770 N/mm², verpresste Endverbindungen. Gespleißte Seile haben nur
+            90 % dieser Werte.
+          </Hinweis>
+        ) : null}
+        <View style={{ height: material === 'drahtseil' ? 12 : 0 }} />
         <Label>Anzahl Stränge</Label>
         <Auswahl<Straenge>
-          optionen={[
-            { wert: 1, text: '1' },
-            { wert: 2, text: '2' },
-            { wert: 3, text: '3' },
-            { wert: 4, text: '4' },
-          ]}
+          optionen={([1, 2, 3, 4] as Straenge[]).map((n) => ({ wert: n, text: String(n), aus: textil && n > 2 }))}
           wert={straenge}
-          onWahl={setStraenge}
+          onWahl={waehleStraenge}
         />
         <Label>Anschlagart</Label>
         <Auswahl<Anschlagart>
           optionen={(Object.keys(ANSCHLAGART_NAMEN) as Anschlagart[]).map((a) => ({
             wert: a,
             text: ANSCHLAGART_NAMEN[a],
-            aus: a === 'umgelegt' && !umgelegtMoeglich,
+            aus: (a === 'umgelegt' && (!textil || straenge !== 1)) || (a === 'geschnuert' && straenge > 2),
           }))}
-          wert={anschlagart}
+          wert={art}
           onWahl={setArt}
         />
-        {winkelRelevant ? (
+        {winkelNoetig ? (
           <Feld
             label="Neigungswinkel β in Grad"
-            hinweis="Winkel zwischen Strang und Senkrechter (= halber Spreizwinkel). Über 60° unzulässig."
+            hinweis="Winkel zwischen Strang und Senkrechter. Größer als 60° darf er nicht sein."
             keyboardType="decimal-pad"
             value={winkel}
             onChangeText={setWinkel}
           />
         ) : null}
+        {straenge > 2 ? (
+          <>
+            <Label>Lastverteilung</Label>
+            <Auswahl<string>
+              optionen={[
+                { wert: 'nein', text: 'Nur 2 Stränge tragend' },
+                { wert: 'ja', text: 'Gleichmäßig sichergestellt' },
+              ]}
+              wert={gleichmaessig ? 'ja' : 'nein'}
+              onWahl={(w) => setGleichmaessig(w === 'ja')}
+            />
+            <Hinweis>
+              DGUV: Beim Anschlagen mit mehreren Strängen dürfen nur zwei Stränge als tragend angenommen werden – außer es ist
+              sichergestellt, dass sich die Last gleichmäßig auch auf weitere Stränge verteilt (z. B. Ausgleichswippe, Nachweis
+              durch Messung oder Berechnung).
+            </Hinweis>
+          </>
+        ) : null}
       </Karte>
 
       {modus === 'tragfaehigkeit' ? (
-        <Karte titel="Tragfähigkeit eines Strangs">
-          <Feld
-            label="Tragfähigkeit Einzelstrang (t)"
-            hinweis="Steht auf dem Anhänger bzw. Etikett (WLL, direkt, 1 Strang)."
-            keyboardType="decimal-pad"
-            value={strangWll}
-            onChangeText={setStrangWll}
-          />
-          {material === 'kette' ? (
-            <>
-              <Label>Schnellwahl Kette Güteklasse 8 (Nenndicke)</Label>
-              <Auswahl<string>
-                optionen={KETTE_GK8.map((k) => ({ wert: String(k.tonnen), text: `${k.nenndicke} mm` }))}
-                wert={String(parseZahl(strangWll))}
-                onWahl={setStrangWll}
-              />
-            </>
-          ) : null}
-          {textil(material) ? (
-            <>
-              <Label>Schnellwahl nach Farbe</Label>
-              <View style={st.farben}>
-                {FARBCODES.slice(0, 7).map((f) => {
-                  const t = String(parseInt(f.tonnen, 10));
-                  const aktiv = String(parseZahl(strangWll)) === t;
-                  return (
-                    <Text
-                      key={f.farbe}
-                      accessibilityRole="button"
-                      onPress={() => setStrangWll(t)}
-                      style={[st.farbe, { backgroundColor: f.hex }, aktiv && st.farbeAktiv]}
-                    >
-                      {f.tonnen}
-                    </Text>
-                  );
-                })}
-              </View>
-            </>
-          ) : null}
-        </Karte>
+        textil ? (
+          <Karte titel="Tragfähigkeit laut Etikett">
+            <Feld label="Tragfähigkeit direkt (t)" keyboardType="decimal-pad" value={etikettT} onChangeText={setEtikettT} />
+            <Label>Schnellwahl nach Farbe</Label>
+            <View style={st.farben}>
+              {FARBCODES.map((f) => {
+                const t = String(f.kg / 1000);
+                const aktiv = String(parseZahl(etikettT)) === t;
+                return (
+                  <Text
+                    key={f.farbe}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${f.farbe}, ${t} Tonnen`}
+                    onPress={() => setEtikettT(t)}
+                    style={[st.farbe, { backgroundColor: f.hex }, aktiv && st.farbeAktiv]}
+                  >
+                    {t} t
+                  </Text>
+                );
+              })}
+            </View>
+          </Karte>
+        ) : (
+          <Karte titel="Nenndicke (mm)">
+            <Auswahl<number> optionen={dicken.map((d) => ({ wert: d, text: `${d}` }))} wert={dicke} onWahl={setNenndicke} />
+          </Karte>
+        )
       ) : (
         <Karte titel="Last">
-          <Feld label="Gewicht der Last (t)" keyboardType="decimal-pad" value={last} onChangeText={setLast} placeholder="z. B. 5" />
+          <Feld label="Gewicht der Last (t)" keyboardType="decimal-pad" value={lastT} onChangeText={setLastT} placeholder="z. B. 5" />
+          <Hinweis>Eigengewicht von Lastaufnahmemitteln mit einrechnen.</Hinweis>
         </Karte>
       )}
 
-      <View style={[st.ergebnis, !ergebnis.ok && st.ergebnisFehler]} accessibilityLiveRegion="polite">
-        {ergebnis.ok ? (
-          <>
-            <Text style={st.ergebnisLabel}>
-              {modus === 'tragfaehigkeit' ? 'Zulässige Tragfähigkeit des Gehänges' : 'Benötigte Tragfähigkeit je Strang (mindestens)'}
-            </Text>
-            <Text style={st.ergebnisWert}>
-              {formatT('tragfaehigkeit' in ergebnis ? ergebnis.tragfaehigkeit : ergebnis.strangTragfaehigkeit)} t
-            </Text>
-            <Text style={st.ergebnisFaktor}>Belastungsfaktor {formatT(ergebnis.faktor)}</Text>
-          </>
+      <View style={[st.ergebnis, !!fehler && st.ergebnisFehler]} accessibilityLiveRegion="polite">
+        {fehler ? (
+          <Text style={st.fehlerText}>{fehler}</Text>
         ) : (
-          <Text style={st.fehlerText}>{ergebnis.fehler}</Text>
+          <>
+            <Text style={st.ergebnisLabel}>{titel}</Text>
+            <Text style={st.ergebnisWert}>{wert}</Text>
+            <Text style={st.ergebnisFaktor}>{unter}</Text>
+            {nurZwei ? <Text style={st.ergebnisFaktor}>Gerechnet mit nur 2 tragenden Strängen</Text> : null}
+          </>
         )}
       </View>
 
-      {straenge >= 3 ? (
-        <Hinweis>
-          3- und 4-Strang: Gerechnet wird so, als ob nur 3 Stränge tragen. Bei unsymmetrischer Last können weniger Stränge
-          tragen – dann gilt eine geringere Tragfähigkeit.
-        </Hinweis>
+      {art === 'geschnuert' && material === 'hebeband' ? (
+        <Hinweis>Schlaufenhebebänder: Schnürgang nur mit verstärkter Schlaufe; Öffnungswinkel der Schlaufe höchstens 20°.</Hinweis>
       ) : null}
       <Hinweis>
-        Hilfsmittel nach dem vereinfachten Verfahren (Pauschalfaktoren, DGUV Information 209-021 / EN 818-4, EN 13414-1, EN
-        1492). Maßgeblich sind immer die Kennzeichnung und die Angaben des Herstellers.
+        Werte nach DGUV Information 209-021 (Ausgabe 08/2021). Anschlagmittel niemals um scharfe Kanten legen. Maßgeblich sind
+        immer die Kennzeichnung und die Angaben des Herstellers.
       </Hinweis>
     </Seite>
   );
@@ -166,12 +235,12 @@ export default function Rechner() {
 
 const st = StyleSheet.create({
   farben: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  farbe: { color: '#fff', fontWeight: '700', paddingVertical: 10, paddingHorizontal: 12, borderRadius: 8, overflow: 'hidden', minWidth: 52, textAlign: 'center' },
+  farbe: { color: '#fff', fontWeight: '700', paddingVertical: 10, paddingHorizontal: 12, borderRadius: 8, overflow: 'hidden', minWidth: 56, textAlign: 'center' },
   farbeAktiv: { borderWidth: 3, borderColor: farben.text },
   ergebnis: { backgroundColor: farben.dunkel, borderRadius: 14, padding: 20, alignItems: 'center' },
   ergebnisFehler: { backgroundColor: '#FDECEA', borderWidth: 1, borderColor: farben.fehler },
   ergebnisLabel: { color: '#C9CED8', fontSize: 14, textAlign: 'center' },
   ergebnisWert: { color: farben.akzent, fontSize: 44, fontWeight: '800', marginVertical: 4 },
-  ergebnisFaktor: { color: '#C9CED8', fontSize: 13 },
+  ergebnisFaktor: { color: '#C9CED8', fontSize: 13, textAlign: 'center' },
   fehlerText: { color: farben.fehler, fontSize: 16, fontWeight: '600', textAlign: 'center' },
 });

@@ -1,15 +1,30 @@
 import { StyleSheet, Text, View } from 'react-native';
-import { FARBCODES, KETTE_GK8, SCHAEKEL_SEITENLAST } from '../../lib/daten';
-import { formatT } from '../../lib/tragfaehigkeit';
+import { DGUV_QUELLEN, FARBCODES, KETTE_GK8, SEIL_N } from '../../lib/tabellen';
+import { formatLast } from '../../lib/tragfaehigkeit';
 import { Hinweis, Karte, Seite } from '../../ui/bausteine';
 import { farben } from '../../ui/theme';
 
-const FAKTOREN: [string, string, string][] = [
-  ['1 Strang, direkt', '1,0', '–'],
-  ['2 Stränge', '1,4', '1,0'],
-  ['3 und 4 Stränge', '2,1', '1,5'],
-  ['Umgelegt (Textil, 1 Strang)', '1,4', '1,0'],
-];
+function DurchmesserKarte({ titel, t, hinweis }: { titel: string; t: typeof KETTE_GK8; hinweis: string }) {
+  return (
+    <Karte titel={titel}>
+      <View style={st.zeile}>
+        <Text style={[st.k, st.kopf]}>mm</Text>
+        <Text style={[st.spalte, st.kopf]}>1 Strang</Text>
+        <Text style={[st.spalte, st.kopf]}>2 Str. ≤45°</Text>
+        <Text style={[st.spalte, st.kopf]}>2 Str. ≤60°</Text>
+      </View>
+      {Object.entries(t.direkt).map(([d, z]) => (
+        <View key={d} style={st.zeile}>
+          <Text style={st.k}>{d}</Text>
+          <Text style={st.spalte}>{formatLast(z[0])}</Text>
+          <Text style={st.spalte}>{formatLast(z[1])}</Text>
+          <Text style={st.spalte}>{formatLast(z[2])}</Text>
+        </View>
+      ))}
+      <Hinweis>{hinweis}</Hinweis>
+    </Karte>
+  );
+}
 
 export default function Wissen() {
   return (
@@ -19,52 +34,67 @@ export default function Wissen() {
           <View key={f.farbe} style={st.zeile}>
             <View style={[st.punkt, { backgroundColor: f.hex }]} />
             <Text style={st.k}>{f.farbe}</Text>
-            <Text style={st.v}>{f.tonnen}</Text>
+            <Text style={st.v}>{formatLast(f.kg)}</Text>
           </View>
         ))}
-        <Hinweis>Tragfähigkeit direkt, Einzelstrang (EN 1492-1/-2). Maßgeblich ist das Etikett.</Hinweis>
+        <Hinweis>Tragfähigkeit direkt angeschlagen. Zwischengrößen ohne Kennfarbe sind Sondergrößen. Maßgeblich ist das Etikett.</Hinweis>
       </Karte>
 
-      <Karte titel="Belastungsfaktoren">
-        <View style={st.zeile}>
-          <Text style={[st.k, st.kopf]}>Anschlag</Text>
-          <Text style={[st.spalte, st.kopf]}>0–45°</Text>
-          <Text style={[st.spalte, st.kopf]}>45–60°</Text>
-        </View>
-        {FAKTOREN.map(([a, b, c]) => (
+      <Karte titel="Hebebänder & Rundschlingen – Faktoren">
+        {(
+          [
+            ['Direkt', '1,0'],
+            ['Geschnürt', '0,8'],
+            ['Umgelegt, parallel (bis 6°)', '2,0'],
+            ['Umgelegt bis 45°', '1,4'],
+            ['Umgelegt über 45°–60°', '1,0'],
+            ['Zwei Bänder direkt bis 45°', '1,4'],
+            ['Zwei Bänder direkt über 45°–60°', '1,0'],
+            ['Zwei Bänder geschnürt bis 45°', '1,12'],
+            ['Zwei Bänder geschnürt über 45°–60°', '0,8'],
+          ] as const
+        ).map(([a, f]) => (
           <View key={a} style={st.zeile}>
             <Text style={st.k}>{a}</Text>
-            <Text style={st.spalte}>{b}</Text>
-            <Text style={st.spalte}>{c}</Text>
+            <Text style={st.v}>× {f}</Text>
           </View>
         ))}
-        <Hinweis>Umgelegt, parallel (bis ca. 7°): 2,0. Geschnürt: zusätzlich × 0,8. Über 60° unzulässig.</Hinweis>
+        <Hinweis>Abgeleitet aus der DGUV-Tabelle (Tabellenwert ÷ Tragfähigkeit direkt). Auch an oberen scharfen Kanten Kantenschutz benutzen.</Hinweis>
       </Karte>
 
-      <Karte titel="Kette Güteklasse 8 – Einzelstrang">
-        {KETTE_GK8.map((k) => (
-          <View key={k.nenndicke} style={st.zeile}>
-            <Text style={st.k}>{k.nenndicke} mm</Text>
-            <Text style={st.v}>{formatT(k.tonnen)} t</Text>
-          </View>
-        ))}
-        <Hinweis>Nach EN 818-2. Maßgeblich ist der Anhänger am Kettengehänge.</Hinweis>
+      <DurchmesserKarte
+        titel="Kette Güteklasse 8"
+        t={KETTE_GK8}
+        hinweis="Direkt angeschlagen. Drei- und Vierstrang sowie Schnürgang: siehe Rechner. Über 200 °C verringert sich die Tragfähigkeit."
+      />
+      <DurchmesserKarte
+        titel="Drahtseil (Litzenseil, Fasereinlage)"
+        t={SEIL_N}
+        hinweis="6×19 / 6×36, 1770 N/mm², verpresste Endverbindungen. Gespleißte Seile: nur 90 %."
+      />
+
+      <Karte titel="Grundregeln">
+        <Text style={st.text}>• Der Neigungswinkel darf 60° nicht überschreiten.</Text>
+        <Text style={st.text}>
+          • Bei mehreren Strängen dürfen nur zwei als tragend angenommen werden – außer die gleichmäßige Lastverteilung ist
+          sichergestellt.
+        </Text>
+        <Text style={st.text}>• Kantenradius immer größer als Kettenglied-, Seildurchmesser bzw. Banddicke.</Text>
+        <Text style={st.text}>• Schäkel und Zubehör: Tragfähigkeit laut Kennzeichnung und Herstellerangaben.</Text>
       </Karte>
 
-      <Karte titel="Schäkel – seitliche Belastung">
-        {SCHAEKEL_SEITENLAST.map((s) => (
-          <View key={s.winkel} style={st.zeile}>
-            <Text style={st.k}>{s.winkel}</Text>
-            <Text style={st.v}>{s.prozent} %</Text>
-          </View>
+      <Karte titel="Quellen">
+        {DGUV_QUELLEN.map((q) => (
+          <Text key={q} style={st.text}>
+            • {q}
+          </Text>
         ))}
-        <Hinweis>Übliche Herstellerangabe. Immer das Datenblatt des Schäkel-Herstellers beachten.</Hinweis>
       </Karte>
 
       <Karte titel="Wichtiger Hinweis">
         <Text style={st.text}>
           Diese App ist ein Hilfsmittel und ersetzt weder die Kennzeichnung und Betriebsanleitung des Herstellers noch die
-          Unterweisung, die Gefährdungsbeurteilung oder die Prüfung durch eine befähigte Person. Alle Angaben ohne Gewähr.
+          Unterweisung, die Gefährdungsbeurteilung oder die Prüfung durch eine befähigte Person.
         </Text>
       </Karte>
     </Seite>
@@ -72,11 +102,11 @@ export default function Wissen() {
 }
 
 const st = StyleSheet.create({
-  zeile: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: '#EEF0F3', gap: 10 },
+  zeile: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: '#EEF0F3', gap: 8 },
   punkt: { width: 22, height: 22, borderRadius: 11 },
   k: { flex: 1, fontSize: 15, color: farben.text },
   v: { fontSize: 15, fontWeight: '700', color: farben.text },
-  spalte: { width: 64, textAlign: 'right', fontSize: 15, fontWeight: '600', color: farben.text },
-  kopf: { color: farben.textLeise, fontWeight: '700' },
-  text: { fontSize: 15, lineHeight: 22, color: farben.text },
+  spalte: { width: 76, textAlign: 'right', fontSize: 14, fontWeight: '600', color: farben.text },
+  kopf: { color: farben.textLeise, fontWeight: '700', fontSize: 13 },
+  text: { fontSize: 15, lineHeight: 22, color: farben.text, marginBottom: 4 },
 });

@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react';
 import { ART_NAMEN, datumDe, datumIso, heuteIso, neueId, type Art } from '../../lib/pruefbuch';
 import { speichereMittel, usePruefbuch } from '../../lib/speicher';
 import { formatT, parseZahl } from '../../lib/tragfaehigkeit';
-import { Auswahl, Feld, Karte, Knopf, Label, Seite } from '../../ui/bausteine';
+import { KETTE_RISSPRUEFUNG_HINWEIS, MAX_PRUEFFRIST_MONATE, PRUEFFRIST_HINWEIS } from '../../lib/daten';
+import { Auswahl, Feld, Hinweis, Karte, Knopf, Label, Seite } from '../../ui/bausteine';
 import { melden } from '../../ui/bestaetigen';
 
 /** Neues Anschlagmittel anlegen oder – mit ?id= – ein bestehendes bearbeiten. */
@@ -38,7 +39,8 @@ export default function Erfassen() {
     if (!bezeichnung.trim()) return melden('Angabe fehlt', 'Bitte eine Bezeichnung eingeben.');
     if (!(t > 0)) return melden('Angabe fehlt', 'Bitte die Tragfähigkeit in Tonnen eingeben.');
     if (!datum) return melden('Datum ungültig', 'Bitte das Datum als TT.MM.JJJJ eingeben.');
-    if (!(monate >= 1 && monate <= 60)) return melden('Prüffrist ungültig', 'Bitte eine Prüffrist zwischen 1 und 60 Monaten eingeben.');
+    if (!(monate >= 1 && monate <= MAX_PRUEFFRIST_MONATE))
+      return melden('Prüffrist ungültig', `Die Prüffrist darf höchstens ${MAX_PRUEFFRIST_MONATE} Monate betragen (DGUV Regel 109-017).`);
 
     await speichereMittel({
       id: vorhanden?.id ?? neueId(),
@@ -70,11 +72,12 @@ export default function Erfassen() {
         <Feld label="In Betrieb seit" placeholder="TT.MM.JJJJ" value={inBetrieb} onChangeText={setInBetrieb} keyboardType="numbers-and-punctuation" />
         <Feld
           label="Prüffrist in Monaten"
-          hinweis="Legt der Betrieb fest (Gefährdungsbeurteilung). Üblich: 12 Monate."
+          hinweis={PRUEFFRIST_HINWEIS}
           keyboardType="number-pad"
           value={frist}
           onChangeText={setFrist}
         />
+        {art === 'kette' ? <Hinweis>{KETTE_RISSPRUEFUNG_HINWEIS}</Hinweis> : null}
       </Karte>
       <Knopf text="Speichern" onPress={speichern} />
     </Seite>

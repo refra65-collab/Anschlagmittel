@@ -1,16 +1,15 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { ABLEGEREIFE } from '../../lib/daten';
-import { ART_NAMEN, type Art } from '../../lib/pruefbuch';
+import { ABLEGEREIFE, KATEGORIE_NAMEN, type PruefKategorie } from '../../lib/daten';
 import { Auswahl, Hinweis, Karte, Knopf, Seite } from '../../ui/bausteine';
 import { farben } from '../../ui/theme';
 
-type CheckArt = Exclude<Art, 'sonstiges'>;
+type CheckArt = PruefKategorie;
 
 export default function Ablegereife() {
   const [art, setArt] = useState<CheckArt>('kette');
   const [haken, setHaken] = useState<Set<number>>(new Set());
-  const kriterien = ABLEGEREIFE[art];
+  const kriterien = ABLEGEREIFE[art].punkte;
 
   const wechsel = (a: CheckArt) => {
     setArt(a);
@@ -26,7 +25,7 @@ export default function Ablegereife() {
   return (
     <Seite>
       <Auswahl<CheckArt>
-        optionen={(Object.keys(ABLEGEREIFE) as CheckArt[]).map((a) => ({ wert: a, text: ART_NAMEN[a] }))}
+        optionen={(Object.keys(ABLEGEREIFE) as CheckArt[]).map((a) => ({ wert: a, text: KATEGORIE_NAMEN[a] }))}
         wert={art}
         onWahl={wechsel}
       />
@@ -63,8 +62,8 @@ export default function Ablegereife() {
 
       {haken.size > 0 ? <Knopf art="sekundaer" text="Zurücksetzen" onPress={() => setHaken(new Set())} /> : null}
       <Hinweis>
-        Kurzfassung als Gedankenstütze für die Sichtprüfung vor Gebrauch, angelehnt an DGUV Regel 109-017. Ersetzt nicht die
-        Herstellerangaben und nicht die regelmäßige Prüfung durch eine befähigte Person.
+        Quelle: {ABLEGEREIFE[art].quelle}. Ersetzt nicht die Herstellerangaben und nicht die regelmäßige Prüfung durch eine
+        befähigte Person.
       </Hinweis>
     </Seite>
   );

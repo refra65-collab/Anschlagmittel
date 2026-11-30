@@ -1,17 +1,19 @@
 /**
- * Tragfähigkeit von Anschlagmitteln nach dem vereinfachten Verfahren
- * (Pauschalfaktoren) gemäß DIN EN 818-4 (Ketten), DIN EN 13414-1 (Drahtseile),
- * DIN EN 1492-1/-2 (Hebebänder/Rundschlingen) bzw. DGUV Information 209-021.
+ * Tragfähigkeit von Anschlagmitteln – ausschließlich nach den Belastungstabellen der
+ * DGUV Information 209-021 (08/2021) und den Regeln der DGUV Regel 109-017 (12/2020).
  *
- * FACHLICH VOR VERÖFFENTLICHUNG PRÜFEN.
- *
- * Annahmen:
- * - Neigungswinkel β = Winkel zwischen Strang und Senkrechter.
- * - 3- und 4-Strang: Es wird angenommen, dass sich die Last auf 3 Stränge verteilt (Faktor 2,1 / 1,5).
- *   Bei unsymmetrischer Lastverteilung gilt das nicht.
- * - Schnürgang: zusätzlich 0,8.
- * - Umgelegt (Hängegang): nur Einzelstrang aus Textil.
+ * - Ketten und Drahtseile: Wert direkt aus der Tabelle (Nenndicke/Nenndurchmesser).
+ * - Hebebänder/Rundschlingen: Tragfähigkeit laut Etikett × Faktor (die Tabellenwerte sind exakt diese Produkte).
+ * - Mehrstrang: „Beim Anschlagen mit mehreren Strängen dürfen nur zwei Stränge als tragend angenommen werden.
+ *   Dies gilt nicht, wenn sichergestellt ist, dass sich die Last gleichmäßig auch auf weitere Stränge verteilt.“
+ * - Neigungswinkel über 60° unzulässig.
  */
+import {
+  DURCHMESSER_TABELLEN,
+  TEXTIL_FAKTOR,
+  TEXTIL_PARALLEL_TOLERANZ,
+  type TabellenId,
+} from './tabellen';
 
 export type Material = 'kette' | 'drahtseil' | 'hebeband' | 'rundschlinge';
 export type Anschlagart = 'direkt' | 'geschnuert' | 'umgelegt';
@@ -31,72 +33,121 @@ export const ANSCHLAGART_NAMEN: Record<Anschlagart, string> = {
 };
 
 export const MAX_WINKEL = 60;
-/** Bis zu diesem Winkel gilt ein umgelegter Strang als „parallel“. */
-export const PARALLEL_WINKEL = 7;
-export const SCHNUERGANG_FAKTOR = 0.8;
+
+export const istTextil = (m: Material) => m === 'hebeband' || m === 'rundschlinge';
 
 export interface Anschlag {
   material: Material;
   straenge: Straenge;
-  /** Neigungswinkel β in Grad (0 = senkrecht). */
+  /** Neigungswinkel β in Grad (0 = senkrecht). Bei 1 Strang direkt/geschnürt ohne Bedeutung. */
   winkel: number;
   anschlagart: Anschlagart;
+  /** Nur 3/4 Stränge: gleichmäßige Lastverteilung auf alle Stränge ist sichergestellt. */
+  gleichmaessig: boolean;
+  /** Kette: 'gk8' | 'gk10'. Drahtseil: 'seil'. */
+  tabelle?: TabellenId;
 }
 
 export type Ergebnis<T> = ({ ok: true } & T) | { ok: false; fehler: string };
 
-const istTextil = (m: Material) => m === 'hebeband' || m === 'rundschlinge';
+export interface Wert {
+  kg: number;
+  /** true, wenn bei 3/4 Strängen nur 2 Stränge als tragend gerechnet wurden */
+  nurZweiTragend: boolean;
+}
 
-export function faktorFuer(a: Anschlag): Ergebnis<{ faktor: number }> {
-  if (!Number.isFinite(a.winkel) || a.winkel < 0) {
-    return { ok: false, fehler: 'Bitte einen gültigen Neigungswinkel eingeben.' };
+/** Prüft die Kombination und liefert die Tabellenspalte bzw. den Faktor. */
+function pruefe(a: Anschlag): Ergebnis<{ steil: boolean; effStraenge: Straenge }> {
+  const winkelNoetig = a.straenge > 1 || a.anschlagart === 'umgelegt';
+  if (winkelNoetig) {
+    if (!Number.isFinite(a.winkel) || a.winkel < 0) return { ok: false, fehler: 'Bitte einen gültigen Neigungswinkel eingeben.' };
+    if (a.winkel > MAX_WINKEL) return { ok: false, fehler: 'Neigungswinkel über 60° ist unzulässig.' };
   }
-  if (a.winkel > MAX_WINKEL) {
-    return { ok: false, fehler: `Neigungswinkel über ${MAX_WINKEL}° ist unzulässig.` };
+  if (a.anschlagart === 'umgelegt' && (!istTextil(a.material) || a.straenge !== 1)) {
+    return { ok: false, fehler: '„Umgelegt“ gibt es in der DGUV-Tabelle nur für ein einzelnes Hebeband bzw. eine Rundschlinge.' };
   }
-  const steil = a.winkel <= 45; // 0–45°
+  if (istTextil(a.material) && a.straenge > 2) {
+    return { ok: false, fehler: 'Für Hebebänder und Rundschlingen enthält die DGUV-Tabelle nur Werte für ein oder zwei Stränge.' };
+  }
+  if (a.anschlagart === 'geschnuert' && a.straenge > 2) {
+    return { ok: false, fehler: 'Für den Schnürgang enthält die DGUV-Tabelle nur Werte für ein oder zwei Stränge.' };
+  }
+  const effStraenge: Straenge = a.straenge > 2 && !a.gleichmaessig ? 2 : a.straenge;
+  return { ok: true, steil: !winkelNoetig || a.winkel <= 45, effStraenge };
+}
 
+function textilFaktor(a: Anschlag, steil: boolean, straenge: Straenge): number {
+  const F = TEXTIL_FAKTOR;
   if (a.anschlagart === 'umgelegt') {
-    if (!istTextil(a.material) || a.straenge !== 1) {
-      return { ok: false, fehler: 'Umgelegt ist hier nur für einen einzelnen Hebeband- oder Rundschlingen-Strang vorgesehen.' };
-    }
-    if (a.winkel <= PARALLEL_WINKEL) return { ok: true, faktor: 2.0 };
-    return { ok: true, faktor: steil ? 1.4 : 1.0 };
+    if (a.winkel <= TEXTIL_PARALLEL_TOLERANZ) return F.umgelegtParallel;
+    return steil ? F.umgelegtBis45 : F.umgelegt45bis60;
   }
-
-  let faktor: number;
-  if (a.straenge === 1) faktor = 1.0;
-  else if (a.straenge === 2) faktor = steil ? 1.4 : 1.0;
-  else faktor = steil ? 2.1 : 1.5;
-
-  if (a.anschlagart === 'geschnuert') faktor = faktor * SCHNUERGANG_FAKTOR;
-  return { ok: true, faktor: runde(faktor) };
+  if (straenge === 1) return a.anschlagart === 'geschnuert' ? F.geschnuert : F.direkt;
+  if (a.anschlagart === 'geschnuert') return steil ? F.zweiGeschnuertBis45 : F.zweiGeschnuert45bis60;
+  return steil ? F.zweiDirektBis45 : F.zweiDirekt45bis60;
 }
 
-export function berechneTragfaehigkeit(
-  a: Anschlag & { strangTragfaehigkeit: number },
-): Ergebnis<{ tragfaehigkeit: number; faktor: number }> {
-  if (!Number.isFinite(a.strangTragfaehigkeit) || a.strangTragfaehigkeit <= 0) {
-    return { ok: false, fehler: 'Bitte die Tragfähigkeit eines Strangs (laut Kennzeichnung) eingeben.' };
-  }
-  const f = faktorFuer(a);
-  if (!f.ok) return f;
-  return { ok: true, faktor: f.faktor, tragfaehigkeit: runde(a.strangTragfaehigkeit * f.faktor) };
+function spalte(steil: boolean, straenge: Straenge): number {
+  if (straenge === 1) return 0;
+  if (straenge === 2) return steil ? 1 : 2;
+  return steil ? 3 : 4;
 }
 
-export function benoetigteStrangTragfaehigkeit(
-  a: Anschlag & { last: number },
-): Ergebnis<{ strangTragfaehigkeit: number; faktor: number }> {
-  if (!Number.isFinite(a.last) || a.last <= 0) {
-    return { ok: false, fehler: 'Bitte das Lastgewicht eingeben.' };
+/** Kette oder Drahtseil: Tragfähigkeit des Gehänges aus der DGUV-Tabelle. */
+export function tragfaehigkeitTabelle(a: Anschlag & { nenndicke: number }): Ergebnis<Wert> {
+  const p = pruefe(a);
+  if (!p.ok) return p;
+  if (!a.tabelle) return { ok: false, fehler: 'Bitte Güteklasse bzw. Seilart wählen.' };
+  const t = DURCHMESSER_TABELLEN[a.tabelle];
+  const nurZwei = a.straenge > 2 && p.effStraenge === 2;
+  if (a.anschlagart === 'geschnuert') {
+    const z = t.geschnuert[a.nenndicke];
+    if (!z) return { ok: false, fehler: 'Diese Nenndicke steht nicht in der DGUV-Tabelle.' };
+    return { ok: true, kg: z[spalte(p.steil, p.effStraenge)], nurZweiTragend: nurZwei };
   }
-  const f = faktorFuer(a);
-  if (!f.ok) return f;
-  return { ok: true, faktor: f.faktor, strangTragfaehigkeit: runde(a.last / f.faktor) };
+  const z = t.direkt[a.nenndicke];
+  if (!z) return { ok: false, fehler: 'Diese Nenndicke steht nicht in der DGUV-Tabelle.' };
+  return { ok: true, kg: z[spalte(p.steil, p.effStraenge)], nurZweiTragend: nurZwei };
 }
 
-function runde(x: number): number {
-  return Math.round(x * 1000) / 1000;
+/** Hebeband/Rundschlinge: Tragfähigkeit laut Etikett (direkt, kg) × Faktor der DGUV-Tabelle. */
+export function tragfaehigkeitTextil(a: Anschlag & { etikettKg: number }): Ergebnis<Wert & { faktor: number }> {
+  if (!Number.isFinite(a.etikettKg) || a.etikettKg <= 0) {
+    return { ok: false, fehler: 'Bitte die Tragfähigkeit laut Etikett eingeben.' };
+  }
+  const p = pruefe(a);
+  if (!p.ok) return p;
+  const faktor = textilFaktor(a, p.steil, p.effStraenge);
+  return { ok: true, kg: Math.round(a.etikettKg * faktor), faktor, nurZweiTragend: false };
+}
+
+/** Kette/Drahtseil: kleinste Nenndicke der Tabelle, die die Last trägt. */
+export function kleinsteNenndicke(a: Anschlag & { lastKg: number }): Ergebnis<Wert & { nenndicke: number }> {
+  if (!Number.isFinite(a.lastKg) || a.lastKg <= 0) return { ok: false, fehler: 'Bitte das Lastgewicht eingeben.' };
+  const p = pruefe(a);
+  if (!p.ok) return p;
+  if (!a.tabelle) return { ok: false, fehler: 'Bitte Güteklasse bzw. Seilart wählen.' };
+  const dicken = Object.keys(DURCHMESSER_TABELLEN[a.tabelle].direkt).map(Number).sort((x, y) => x - y);
+  for (const d of dicken) {
+    const r = tragfaehigkeitTabelle({ ...a, nenndicke: d });
+    if (r.ok && r.kg >= a.lastKg) return { ...r, nenndicke: d };
+  }
+  return { ok: false, fehler: 'Keine Nenndicke in der DGUV-Tabelle reicht für diese Last.' };
+}
+
+/** Hebeband/Rundschlinge: benötigte Tragfähigkeit (direkt) je Band. */
+export function benoetigteTextilTragfaehigkeit(a: Anschlag & { lastKg: number }): Ergebnis<{ kg: number; faktor: number; nurZweiTragend: boolean }> {
+  if (!Number.isFinite(a.lastKg) || a.lastKg <= 0) return { ok: false, fehler: 'Bitte das Lastgewicht eingeben.' };
+  const p = pruefe(a);
+  if (!p.ok) return p;
+  const faktor = textilFaktor(a, p.steil, p.effStraenge);
+  return { ok: true, kg: Math.ceil(a.lastKg / faktor), faktor, nurZweiTragend: false };
+}
+
+/** kg → „2,8 t“ bzw. „850 kg“ */
+export function formatLast(kg: number): string {
+  if (kg < 1000) return `${kg.toLocaleString('de-DE')} kg`;
+  return `${(kg / 1000).toLocaleString('de-DE', { maximumFractionDigits: 3 })} t`;
 }
 
 /** Zahl im deutschen Format, z. B. 2,8 */

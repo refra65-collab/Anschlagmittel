@@ -16,8 +16,15 @@ npx tsc --noEmit    # Typprüfung
 npx expo start      # App starten (Expo Go oder Browser)
 ```
 
+## Quellen
+Alle Tragfähigkeiten, Faktoren und Prüfkriterien stammen aus:
+- DGUV Information 209-021 „Belastungstabellen für Anschlagmittel“, Ausgabe August 2021 → `src/lib/tabellen.ts`
+- DGUV Regel 109-017 „Betreiben von Lastaufnahmemitteln und Anschlagmitteln im Hebezeugbetrieb“, Dezember 2020 → `src/lib/daten.ts`
+
+Die Tabellen für Ketten (GK 8, GK 10) und Drahtseile wurden Zeile für Zeile automatisch mit dem Text des Original-PDFs abgeglichen. Bei Änderungen der DGUV-Dokumente müssen diese Dateien neu geprüft werden.
+
 ## Offen bis zur Veröffentlichung
-- [ ] Alle Werte und Texte in `src/lib/daten.ts` und `src/lib/tragfaehigkeit.ts` fachlich gegen DGUV 209-021 / 109-017 und die EN-Normen prüfen
+- [x] Werte gegen die Originaldokumente abgeglichen (siehe „Quellen“)
 - [ ] Pro-Abo (z. B. RevenueCat): Prüfbuch und PDF hinter die Bezahlschranke
 - [ ] App-Icon, Startbild, Name final
 - [ ] Impressum, Datenschutzerklärung, Haftungshinweis

@@ -1,73 +1,105 @@
 import { describe, it, expect } from '@jest/globals';
 import {
-  berechneTragfaehigkeit,
-  benoetigteStrangTragfaehigkeit,
-  faktorFuer,
+  benoetigteTextilTragfaehigkeit,
+  kleinsteNenndicke,
+  tragfaehigkeitTabelle,
+  tragfaehigkeitTextil,
+  type Anschlag,
 } from '../tragfaehigkeit';
 
-describe('faktorFuer', () => {
-  it('Einzelstrang direkt = 1,0', () => {
-    expect(faktorFuer({ material: 'kette', straenge: 1, winkel: 0, anschlagart: 'direkt' })).toEqual({ ok: true, faktor: 1 });
-  });
-
-  it('2-Strang 0–45° = 1,4 und 45–60° = 1,0', () => {
-    expect(faktorFuer({ material: 'kette', straenge: 2, winkel: 30, anschlagart: 'direkt' })).toEqual({ ok: true, faktor: 1.4 });
-    expect(faktorFuer({ material: 'kette', straenge: 2, winkel: 45, anschlagart: 'direkt' })).toEqual({ ok: true, faktor: 1.4 });
-    expect(faktorFuer({ material: 'kette', straenge: 2, winkel: 50, anschlagart: 'direkt' })).toEqual({ ok: true, faktor: 1.0 });
-    expect(faktorFuer({ material: 'kette', straenge: 2, winkel: 60, anschlagart: 'direkt' })).toEqual({ ok: true, faktor: 1.0 });
-  });
-
-  it('3- und 4-Strang 0–45° = 2,1 und 45–60° = 1,5', () => {
-    expect(faktorFuer({ material: 'drahtseil', straenge: 4, winkel: 40, anschlagart: 'direkt' })).toEqual({ ok: true, faktor: 2.1 });
-    expect(faktorFuer({ material: 'drahtseil', straenge: 3, winkel: 55, anschlagart: 'direkt' })).toEqual({ ok: true, faktor: 1.5 });
-  });
-
-  it('Neigungswinkel über 60° ist unzulässig', () => {
-    const r = faktorFuer({ material: 'kette', straenge: 2, winkel: 61, anschlagart: 'direkt' });
-    expect(r.ok).toBe(false);
-  });
-
-  it('negativer Winkel ist ungültig', () => {
-    expect(faktorFuer({ material: 'kette', straenge: 2, winkel: -1, anschlagart: 'direkt' }).ok).toBe(false);
-  });
-
-  it('Schnürgang reduziert auf 80 %', () => {
-    expect(faktorFuer({ material: 'hebeband', straenge: 1, winkel: 0, anschlagart: 'geschnuert' })).toEqual({ ok: true, faktor: 0.8 });
-    const r = faktorFuer({ material: 'rundschlinge', straenge: 2, winkel: 30, anschlagart: 'geschnuert' });
-    expect(wert(r, "faktor")).toBeCloseTo(1.12);
-  });
-
-  it('Umgelegt (Hängegang) bei Textil: parallel 2,0 / 0–45° 1,4 / 45–60° 1,0', () => {
-    expect(faktorFuer({ material: 'rundschlinge', straenge: 1, winkel: 0, anschlagart: 'umgelegt' })).toEqual({ ok: true, faktor: 2.0 });
-    expect(faktorFuer({ material: 'hebeband', straenge: 1, winkel: 30, anschlagart: 'umgelegt' })).toEqual({ ok: true, faktor: 1.4 });
-    expect(faktorFuer({ material: 'hebeband', straenge: 1, winkel: 50, anschlagart: 'umgelegt' })).toEqual({ ok: true, faktor: 1.0 });
-  });
-
-  it('Umgelegt ist nur für Einzelstrang aus Textil vorgesehen', () => {
-    expect(faktorFuer({ material: 'kette', straenge: 1, winkel: 0, anschlagart: 'umgelegt' }).ok).toBe(false);
-    expect(faktorFuer({ material: 'hebeband', straenge: 2, winkel: 0, anschlagart: 'umgelegt' }).ok).toBe(false);
-  });
+const kette = (x: Partial<Anschlag> = {}): Anschlag => ({
+  material: 'kette',
+  tabelle: 'gk8',
+  straenge: 2,
+  winkel: 30,
+  anschlagart: 'direkt',
+  gleichmaessig: false,
+  ...x,
+});
+const band = (x: Partial<Anschlag> = {}): Anschlag => ({
+  material: 'hebeband',
+  straenge: 1,
+  winkel: 0,
+  anschlagart: 'direkt',
+  gleichmaessig: false,
+  ...x,
 });
 
-describe('berechneTragfaehigkeit', () => {
-  it('2-Strang-Kette 8 mm (2,0 t) bei 30° trägt 2,8 t', () => {
-    const r = berechneTragfaehigkeit({ material: 'kette', straenge: 2, winkel: 30, anschlagart: 'direkt', strangTragfaehigkeit: 2.0 });
-    expect(wert(r, "tragfaehigkeit")).toBeCloseTo(2.8);
-  });
-
-  it('Tragfähigkeit muss positiv sein', () => {
-    expect(berechneTragfaehigkeit({ material: 'kette', straenge: 1, winkel: 0, anschlagart: 'direkt', strangTragfaehigkeit: 0 }).ok).toBe(false);
-  });
-});
-
-describe('benoetigteStrangTragfaehigkeit', () => {
-  it('5 t Last mit 4-Strang bei 50° braucht 3,34 t je Strang', () => {
-    const r = benoetigteStrangTragfaehigkeit({ material: 'kette', straenge: 4, winkel: 50, anschlagart: 'direkt', last: 5 });
-    expect(wert(r, "strangTragfaehigkeit")).toBeCloseTo(3.333, 2);
-  });
-});
-
-function wert(r: { ok: boolean } & Record<string, unknown>, key: string): number {
-  if (!r.ok) throw new Error('Ergebnis nicht ok: ' + JSON.stringify(r));
-  return r[key] as number;
+function kg(r: { ok: true; kg: number } | { ok: false; fehler: string }): number {
+  if (!r.ok) throw new Error('nicht ok: ' + r.fehler);
+  return r.kg;
 }
+
+describe('Ketten und Seile – Werte direkt aus DGUV 209-021', () => {
+  it('GK8 10 mm, 2 Stränge 0–45° = 4 250 kg (Tabelle, nicht 3 150 × 1,4)', () => {
+    expect(kg(tragfaehigkeitTabelle({ ...kette({ winkel: 45 }), nenndicke: 10 }))).toBe(4250);
+  });
+
+  it('GK8 8 mm: Einzelstrang 2 000, 2 Stränge 45–60° 2 000', () => {
+    expect(kg(tragfaehigkeitTabelle({ ...kette({ straenge: 1 }), nenndicke: 8 }))).toBe(2000);
+    expect(kg(tragfaehigkeitTabelle({ ...kette({ winkel: 50 }), nenndicke: 8 }))).toBe(2000);
+  });
+
+  it('4 Stränge ohne gleichmäßige Lastverteilung: nur zwei Stränge tragend', () => {
+    const r = tragfaehigkeitTabelle({ ...kette({ straenge: 4, winkel: 40 }), nenndicke: 8 });
+    expect(kg(r)).toBe(2800);
+    expect(r.ok && r.nurZweiTragend).toBe(true);
+  });
+
+  it('4 Stränge mit gleichmäßiger Lastverteilung: Spalte Drei- und Vierstrang', () => {
+    expect(kg(tragfaehigkeitTabelle({ ...kette({ straenge: 4, winkel: 40, gleichmaessig: true }), nenndicke: 8 }))).toBe(4250);
+    expect(kg(tragfaehigkeitTabelle({ ...kette({ straenge: 3, winkel: 55, gleichmaessig: true }), nenndicke: 8 }))).toBe(3000);
+  });
+
+  it('Schnürgang GK8 8 mm: 1 600 / 2 240 / 1 600', () => {
+    expect(kg(tragfaehigkeitTabelle({ ...kette({ straenge: 1, anschlagart: 'geschnuert' }), nenndicke: 8 }))).toBe(1600);
+    expect(kg(tragfaehigkeitTabelle({ ...kette({ anschlagart: 'geschnuert' }), nenndicke: 8 }))).toBe(2240);
+    expect(kg(tragfaehigkeitTabelle({ ...kette({ anschlagart: 'geschnuert', winkel: 60 }), nenndicke: 8 }))).toBe(1600);
+  });
+
+  it('Schnürgang mit 3/4 Strängen steht nicht in der Tabelle', () => {
+    expect(tragfaehigkeitTabelle({ ...kette({ straenge: 3, anschlagart: 'geschnuert' }), nenndicke: 8 }).ok).toBe(false);
+  });
+
+  it('GK10 und Drahtseil', () => {
+    expect(kg(tragfaehigkeitTabelle({ ...kette({ tabelle: 'gk10', straenge: 1 }), nenndicke: 13 }))).toBe(6700);
+    expect(kg(tragfaehigkeitTabelle({ ...kette({ material: 'drahtseil', tabelle: 'seil' }), nenndicke: 16 }))).toBe(3850);
+  });
+
+  it('über 60° unzulässig, unbekannte Nenndicke abgelehnt', () => {
+    expect(tragfaehigkeitTabelle({ ...kette({ winkel: 61 }), nenndicke: 8 }).ok).toBe(false);
+    expect(tragfaehigkeitTabelle({ ...kette(), nenndicke: 7 }).ok).toBe(false);
+  });
+
+  it('kleinste Nenndicke für 5 t, 2 Stränge 0–45°, GK8 → 10 mm (4 250 reicht nicht) → 13 mm', () => {
+    const r = kleinsteNenndicke({ ...kette(), lastKg: 5000 });
+    expect(r.ok && r.nenndicke).toBe(13);
+    expect(kg(r)).toBe(7500);
+  });
+});
+
+describe('Hebebänder und Rundschlingen – Faktoren der DGUV-Tabelle', () => {
+  it('violett 1 000 kg: direkt / geschnürt / umgelegt', () => {
+    expect(kg(tragfaehigkeitTextil({ ...band(), etikettKg: 1000 }))).toBe(1000);
+    expect(kg(tragfaehigkeitTextil({ ...band({ anschlagart: 'geschnuert' }), etikettKg: 1000 }))).toBe(800);
+    expect(kg(tragfaehigkeitTextil({ ...band({ anschlagart: 'umgelegt', winkel: 6 }), etikettKg: 1000 }))).toBe(2000);
+    expect(kg(tragfaehigkeitTextil({ ...band({ anschlagart: 'umgelegt', winkel: 7 }), etikettKg: 1000 }))).toBe(1400);
+    expect(kg(tragfaehigkeitTextil({ ...band({ anschlagart: 'umgelegt', winkel: 50 }), etikettKg: 1000 }))).toBe(1000);
+  });
+
+  it('zwei Bänder: 1 400 / 1 000, geschnürt 1 120 / 800', () => {
+    expect(kg(tragfaehigkeitTextil({ ...band({ straenge: 2, winkel: 45 }), etikettKg: 1000 }))).toBe(1400);
+    expect(kg(tragfaehigkeitTextil({ ...band({ straenge: 2, winkel: 46 }), etikettKg: 1000 }))).toBe(1000);
+    expect(kg(tragfaehigkeitTextil({ ...band({ straenge: 2, winkel: 30, anschlagart: 'geschnuert' }), etikettKg: 1000 }))).toBe(1120);
+    expect(kg(tragfaehigkeitTextil({ ...band({ straenge: 2, winkel: 50, anschlagart: 'geschnuert' }), etikettKg: 1000 }))).toBe(800);
+  });
+
+  it('mehr als zwei Bänder und umgelegt bei Ketten: nicht in der Tabelle', () => {
+    expect(tragfaehigkeitTextil({ ...band({ straenge: 3, winkel: 30 }), etikettKg: 1000 }).ok).toBe(false);
+    expect(tragfaehigkeitTabelle({ ...kette({ straenge: 1, anschlagart: 'umgelegt' }), nenndicke: 8 }).ok).toBe(false);
+  });
+
+  it('benötigte Tragfähigkeit je Band: 5 t mit 2 Bändern bei 30° → 3 572 kg', () => {
+    expect(kg(benoetigteTextilTragfaehigkeit({ ...band({ straenge: 2, winkel: 30 }), lastKg: 5000 }))).toBe(3572);
+  });
+});
